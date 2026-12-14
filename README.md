@@ -1,36 +1,94 @@
-# 🛣️ SafeRoad — Hyderabad Civic Road Safety Platform
+# 🛣️ SafeRoad — Hyderabad Civic Road Safety & Transit Backend
 
-A smart civic reporting and road safety platform empowering citizens of Hyderabad to report road hazards, plan risk-aware travel routes, and mobilize community petitions for urgent municipal repairs.
+## About this project
+
+SafeRoad is a Flask and SQLAlchemy civic road safety and public-transport platform built for Hyderabad commuters. Citizens can submit geo-tagged road hazard reports (potholes, waterlogging, unsafe intersections), evaluate a **0–100 Route Safety Score** along any travel corridor, find multi-modal public transport routes (Hyderabad Metro, TSRTC buses, hybrid feeder + Metro, and MMTS rail) with nearby hazard warnings, and launch community petitions.
+
+I built this as a solo project, designing the REST/web backend in `app.py`, the 5-table relational schema in `models.py` (`Report`, `StatusHistory`, `Confirmation`, `Petition`, `PetitionSignature`), GHMC municipal zone auto-detection (`zones.py`), polyline corridor hazard matching (`route_safety.py`), multi-modal transit routing (`transit_routing.py`), salted `scrypt` zonal admin auth (`admin_auth.py`), and the mobile-responsive Leaflet frontend. The hardest problem I solved was mapping active road hazards onto route trajectories within a distance buffer (`350m`–`400m`) and stitching TSRTC feeder buses with Metro transfers into a single ranked response. What is currently missing—and what I would improve next—is adding an automated `pytest` unit/API test suite (so far verified via Flask `test_client()` smoke checks), replacing static curated transit station data with live GTFS feeds, and migrating SQLite to PostgreSQL/PostGIS.
 
 ---
 
-## 🌟 Key Features
+## 🤖 AI Tools Used
 
-1. **Hazard Reporting with Instant Pin-Drop & Reverse Geocoding**
-   - Click on Leaflet map to capture GPS coordinates.
-   - Real-time GHMC Circle / Municipal Zone auto-detection (6 Hyderabad zones: Charminar, Khairatabad, Secunderabad, Serilingampally, Kukatpally, LB Nagar).
-   - Dynamic duplicate detection within 500m.
-   - Severity slider with automated priority scoring (Low / Medium / High).
-   - Multi-language profanity filter ensuring clean public discourse.
+- **Antigravity (Google Gemini):** Used as an AI coding assistant during development to help implement the hybrid bus + Metro routing logic in `transit_routing.py`, refactor credential handling in `admin_auth.py` to use salted `scrypt` hashes via `.env`, polish mobile-responsive CSS/PWA layout, and structure this README.
 
-2. **DT Feature 1: SafeRoute (Corridor Safety Navigator)**
-   - Enter starting and ending points or pick popular Hyderabad corridors.
-   - Interactive OSRM driving polyline generator.
-   - Computes a real-time **Route Safety Score (0–100)** and distance-indexed hazard alerts.
+---
 
-3. **DT Feature 2: Community Petitions & Digital Signatures (Change.org-style)**
-   - Transform unresolved reports into public civic campaigns.
-   - Verified digital signing with locality, phone, and reason.
-   - Duplicate signature prevention per email.
-   - Instant automated email confirmation to signers.
+## 🌟 Core Backend Capabilities
 
-4. **Multi-tier Municipal Administration**
-   - **Chief Municipal Commissioner (Super Admin)**: Complete city-wide jurisdiction.
-   - **Regional Circle Administrators (Zonal Admins)**: Scoped access for local circle engineers.
+1. **Data Modelling (`models.py`, SQLite + SQLAlchemy):**
+   - `Report`: geo-tagged hazards, GHMC zone mapping, severity (`1–5`), priority level, and status lifecycle.
+   - `StatusHistory`: audit trail of municipal engineer status updates.
+   - `Confirmation`: citizen "Me Too" corroborations with duplicate-prevention rules.
+   - `Petition` & `PetitionSignature`: Change.org-style campaigns linked to unresolved hazards with per-email uniqueness enforcement.
+2. **Input Validation & Bad-Input Handling:**
+   - JSON type/coordinate validation (`400 Bad Request` on missing or non-numeric `lat`/`lng` inputs in `/api/public-transport` and `/api/reports`).
+   - Multi-language profanity filtering (`profanity_filter.py`).
+   - 500m radius duplicate-report detection and Pillow image format/size verification on photo uploads.
+   - Zone-scoped admin authentication using `werkzeug.security` salted `scrypt` password hashes (`admin_auth.py`).
+3. **Spatial & Transit Engines:**
+   - **SafeRoute (`route_safety.py`):** Computes point-to-segment distance from active hazards to an OSRM route polyline and produces a weighted 0–100 safety score.
+   - **Public Transport Router (`transit_routing.py`):** Evaluates direct Metro, TSRTC bus corridors, hybrid feeder + Metro connections, and MMTS rail, enriched with 500m station-area hazard alerts.
 
-5. **Progressive Web App (PWA)**
-   - Installable on mobile phones (Android / iOS) via "Add to Home Screen".
-   - Standalone app mode with direct camera and GPS access.
+---
+
+## 📡 Example API Request & Response
+
+### `POST /api/public-transport` (Valid Request → `200 OK`)
+
+**Request:**
+```bash
+curl -X POST http://127.0.0.1:5000/api/public-transport \
+  -H "Content-Type: application/json" \
+  -d '{"start_lat": 17.4488, "start_lng": 78.3831, "end_lat": 17.4368, "end_lng": 78.5008}'
+```
+
+**Response (`200 OK`):**
+```json
+{
+  "direct_distance_km": 12.6,
+  "options": [
+    {
+      "id": "metro",
+      "mode": "Hyderabad Metro Rail",
+      "badge": "Fastest & Traffic-Free",
+      "boarding_point": "Hitec City",
+      "alighting_point": "Secunderabad West",
+      "duration_min": 40,
+      "fare_inr": 45,
+      "frequency": "Every 4–6 mins",
+      "polyline": [[17.4488, 78.3831], [17.4429, 78.3895], "..."],
+      "stops_count": 14,
+      "transfers": 1,
+      "station_hazards": [
+        {
+          "category_label": "Pothole",
+          "distance_m": 302,
+          "location_name": "Cyber Towers Junction, Hitec City, Hyderabad",
+          "report_id": "SR-2026-001",
+          "severity": 5
+        }
+      ]
+    }
+  ]
+}
+```
+
+### Bad Input Handling (`400 Bad Request`)
+
+**Request:**
+```bash
+curl -X POST http://127.0.0.1:5000/api/public-transport \
+  -H "Content-Type: application/json" \
+  -d '{"start_lat": "invalid"}'
+```
+
+**Response (`400 Bad Request`):**
+```json
+{
+  "error": "Valid start_lat, start_lng, end_lat, end_lng are required."
+}
+```
 
 ---
 
@@ -38,8 +96,8 @@ A smart civic reporting and road safety platform empowering citizens of Hyderaba
 
 1. **Clone the repository:**
    ```bash
-   git clone <repo-url>
-   cd PROJECT
+   git clone https://github.com/Venkat-Usikarla/Saferoad.git
+   cd Saferoad
    ```
 
 2. **Create virtual environment & install dependencies:**
@@ -54,11 +112,10 @@ A smart civic reporting and road safety platform empowering citizens of Hyderaba
    ```
 
 3. **Set up environment variables:**
-   Copy `.env.example` to `.env`:
+   Copy `.env.example` to `.env` (no secrets are committed to this repository):
    ```bash
    cp .env.example .env
    ```
-   Add your Gmail App Password if you wish to enable live email dispatches.
 
 4. **Initialize database & seed sample Hyderabad hazards & petitions:**
    ```bash
@@ -73,12 +130,17 @@ A smart civic reporting and road safety platform empowering citizens of Hyderaba
 
 ---
 
+## ⚠️ What Is Missing / Known Limitations
+
+- **No automated test suite yet:** Verification so far was performed using Flask `test_client()` endpoint checks and manual browser/mobile testing; adding a dedicated `pytest` suite is the next priority.
+- **Static transit graph:** Metro/TSRTC/MMTS station coordinates and frequencies are curated static data rather than live real-time GTFS feeds.
+- **Local SQLite database:** Suitable for demo and single-instance deployment; production concurrency would benefit from PostgreSQL + PostGIS.
+
+---
+
 ## 🔐 Admin Accounts & Authentication
 
-Administrative access is managed through one-way salted cryptographic password hashes in `admin_auth.py`. Credentials can be set or overridden dynamically in your local `.env` file:
-* `ADMIN_PASSWORD=<your-super-admin-password>`
-* `ADMIN_SERILINGAMPALLY_PASSWORD=<custom-password>`
-* etc.
+Administrative access is managed through one-way salted cryptographic password hashes (`scrypt`) in `admin_auth.py`. Credentials can be configured or overridden via your local `.env` file (`ADMIN_PASSWORD`, `ADMIN_SERILINGAMPALLY_PASSWORD`, etc.):
 
 * **Chief Commissioner (Super Admin):** `admin`
 * **Serilingampally Zone (West):** `admin_serilingampally`
